@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { StyleSheet, Text, View, Pressable, ScrollView } from "react-native";
+import { StyleSheet, Text, View, Pressable, ScrollView, Platform } from "react-native";
 import * as MediaLibrary from "expo-media-library";
 
 const BATCH_SIZES = [50, 200, 500, 2000];
 
 export default function App() {
   const [status, requestPermission] = MediaLibrary.usePermissions();
-  const [results, setResults] = useState([]);
+  const [log, setLog] = useState("");
   const [running, setRunning] = useState(false);
+  const [photosOnly, setPhotosOnly] = useState(false);
+
+  const append = (line) => {
+    console.log(line);
+    setLog((prev) => prev + line + "\n");
+  };
 
   const runBenchmark = async (batchSize) => {
     if (!status?.granted) {
@@ -15,143 +21,103 @@ export default function App() {
       if (!granted) return;
     }
 
+    const mediaType = photosOnly
+      ? [MediaLibrary.MediaType.photo]
+      : [MediaLibrary.MediaType.photo, MediaLibrary.MediaType.video];
+    const label = photosOnly ? "photos only" : "photos+videos";
+
     setRunning(true);
     const start = performance.now();
-    const assets = await MediaLibrary.getAssetsAsync({
+    const { assets, totalCount } = await MediaLibrary.getAssetsAsync({
       first: batchSize,
-      mediaType: [
-        MediaLibrary.MediaType.photo,
-        MediaLibrary.MediaType.video,
-      ],
+      mediaType,
       sortBy: [MediaLibrary.SortBy.creationTime],
     });
-    const elapsed = performance.now() - start;
+    const ms = Math.round(performance.now() - start);
 
-    const videos = assets.assets.filter((a) => a.mediaType === "video").length;
-    const photos = assets.assets.filter((a) => a.mediaType === "photo").length;
+    const videos = assets.filter((a) => a.mediaType === "video").length;
+    const photos = assets.length - videos;
 
-    setResults((prev) => [
-      {
-        batchSize,
-        returned: assets.assets.length,
-        totalCount: assets.totalCount,
-        videos,
-        photos,
-        elapsed: Math.round(elapsed),
-        timestamp: new Date().toLocaleTimeString(),
-      },
-      ...prev,
-    ]);
+    append(
+      `[${label}] ${batchSize} requested → ${assets.length} returned in ${ms}ms (${photos}p ${videos}v, total=${totalCount})`
+    );
     setRunning(false);
+  };
+
+  const runAll = async () => {
+    for (const size of BATCH_SIZES) {
+      await runBenchmark(size);
+    }
   };
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Media Library Benchmark</Text>
-      <Text style={styles.subtitle}>
-        Tap a button to fetch assets and measure time
-      </Text>
+      <Text style={styles.subtitle}>{Platform.OS} ({Platform.Version})</Text>
 
-      <View style={styles.buttons}>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.toggle, !photosOnly && styles.toggleActive]}
+          onPress={() => setPhotosOnly(false)}
+        >
+          <Text style={[styles.toggleText, !photosOnly && styles.toggleTextActive]}>Photos+Videos</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.toggle, photosOnly && styles.toggleActive]}
+          onPress={() => setPhotosOnly(true)}
+        >
+          <Text style={[styles.toggleText, photosOnly && styles.toggleTextActive]}>Photos Only</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.row}>
         {BATCH_SIZES.map((size) => (
           <Pressable
             key={size}
-            style={[styles.button, running && styles.buttonDisabled]}
+            style={[styles.btn, running && styles.disabled]}
             onPress={() => runBenchmark(size)}
             disabled={running}
           >
-            <Text style={styles.buttonText}>Fetch {size}</Text>
+            <Text style={styles.btnText}>{size}</Text>
           </Pressable>
         ))}
+        <Pressable
+          style={[styles.btn, styles.btnDark, running && styles.disabled]}
+          onPress={runAll}
+          disabled={running}
+        >
+          <Text style={styles.btnText}>All</Text>
+        </Pressable>
       </View>
 
       {running && <Text style={styles.running}>Fetching...</Text>}
 
-      <ScrollView style={styles.results}>
-        {results.map((r, i) => (
-          <View key={i} style={styles.resultCard}>
-            <Text style={styles.resultTime}>
-              {r.elapsed}ms for {r.returned} assets (requested {r.batchSize})
-            </Text>
-            <Text style={styles.resultDetail}>
-              {r.photos} photos, {r.videos} videos | total in library:{" "}
-              {r.totalCount}
-            </Text>
-            <Text style={styles.resultTimestamp}>{r.timestamp}</Text>
-          </View>
-        ))}
+      <Pressable onPress={() => setLog("")}>
+        <Text style={styles.clear}>Clear</Text>
+      </Pressable>
+
+      <ScrollView style={styles.logBox}>
+        <Text style={styles.logText} selectable>{log || "Tap a button to start."}</Text>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
-    paddingTop: 60,
-    paddingHorizontal: 20,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "bold",
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 14,
-    color: "#666",
-    textAlign: "center",
-    marginTop: 4,
-    marginBottom: 20,
-  },
-  buttons: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    justifyContent: "center",
-    marginBottom: 20,
-  },
-  button: {
-    backgroundColor: "#007AFF",
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  buttonText: {
-    color: "#fff",
-    fontWeight: "600",
-    fontSize: 16,
-  },
-  running: {
-    textAlign: "center",
-    color: "#007AFF",
-    marginBottom: 10,
-    fontSize: 16,
-  },
-  results: {
-    flex: 1,
-  },
-  resultCard: {
-    backgroundColor: "#f5f5f5",
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  resultTime: {
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  resultDetail: {
-    fontSize: 13,
-    color: "#444",
-    marginTop: 2,
-  },
-  resultTimestamp: {
-    fontSize: 11,
-    color: "#999",
-    marginTop: 2,
-  },
+  container: { flex: 1, backgroundColor: "#fff", paddingTop: 60, paddingHorizontal: 16 },
+  title: { fontSize: 20, fontWeight: "bold", textAlign: "center" },
+  subtitle: { fontSize: 13, color: "#888", textAlign: "center", marginBottom: 12 },
+  row: { flexDirection: "row", gap: 8, justifyContent: "center", marginBottom: 10 },
+  toggle: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 6, borderWidth: 1, borderColor: "#ccc" },
+  toggleActive: { backgroundColor: "#007AFF", borderColor: "#007AFF" },
+  toggleText: { fontSize: 14, color: "#333" },
+  toggleTextActive: { color: "#fff", fontWeight: "600" },
+  btn: { backgroundColor: "#007AFF", paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
+  btnDark: { backgroundColor: "#333" },
+  disabled: { opacity: 0.4 },
+  btnText: { color: "#fff", fontWeight: "600", fontSize: 15 },
+  running: { textAlign: "center", color: "#007AFF", marginBottom: 4 },
+  clear: { color: "#007AFF", textAlign: "right", fontSize: 13, marginBottom: 4 },
+  logBox: { flex: 1, backgroundColor: "#1e1e1e", borderRadius: 8, padding: 12, marginBottom: 20 },
+  logText: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontSize: 12, color: "#e0e0e0", lineHeight: 18 },
 });
